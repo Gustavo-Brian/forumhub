@@ -88,4 +88,4 @@ This exercise does not include password recovery, refresh tokens, individual tok
 
 ## Credits and reuse
 
-Original educational work by Gustavo Brian for the ONE / Alura challenge. The portfolio revision was prepared with AI assistance. The existing [LICENSE](LICENSE) contains only a heading. No new license grant is claimed. Confirm redistribution rights and third-party obligations with the author before reuse or redistribution.
+Original educational work by Gustavo Brian for the ONE / Alura challenge. The portfolio revision was prepared with AI assistance. This repository presents the educational solution for review. No open-source license is granted here. Third-party dependencies remain subject to their own terms. Contact the author before reusing or redistributing the project.
