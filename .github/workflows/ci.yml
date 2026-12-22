@@ -1,0 +1,60 @@
+name: ForumHub checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          overwrite-settings: false
+      - name: Provision isolated MySQL 8.4.13
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MYSQL_PASSWORD="$(openssl rand -hex 24)"
+          export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$MYSQL_PASSWORD"
+          echo "::add-mask::$MYSQL_ROOT_PASSWORD"
+          echo "TEST_DB_PASSWORD=$MYSQL_PASSWORD" >> "$GITHUB_ENV"
+          echo "TEST_DB_PORT=33306" >> "$GITHUB_ENV"
+          docker run -d --name forumhub-it -p 127.0.0.1:33306:3306 \
+            -e MYSQL_DATABASE=forumhub_test -e MYSQL_USER=forumhub_test \
+            -e MYSQL_PASSWORD -e MYSQL_ROOT_PASSWORD \
+            mysql@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+          for attempt in {1..60}; do
+            if docker exec forumhub-it sh -c \
+              'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h127.0.0.1 -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT 1"' \
+              >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MySQL did not become ready" >&2
+          exit 1
+      - name: Compile and verify unit and MySQL integration tests
+        run: mvn -B -ntp -DfailIfNoTests=true verify
+      - name: Check high-priority bytecode findings
+        run: mvn -B -ntp com.github.spotbugs:spotbugs-maven-plugin:4.10.5.0:check -Dspotbugs.threshold=High
+      - name: Stop the temporary database
+        if: always()
+        run: |
+          if docker container inspect forumhub-it >/dev/null 2>&1; then
+            docker stop forumhub-it
+          fi
