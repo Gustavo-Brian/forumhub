@@ -91,8 +91,7 @@ class ForumHubIT {
         request("DELETE", path, other, null, 403);
         request("PUT", path, author, Map.of("titulo", "  "), 400);
         request("PUT", path, author, Map.of(), 400);
-        assertThat(json(request("GET", path, other, null, 200)).path("titulo").asString())
-                .isEqualTo("Transactions");
+        assertThat(json(request("GET", path, other, null, 200))).isEqualTo(json(created));
 
         request("PUT", path, author, edit, 200);
         var saved = json(request("GET", path, author, null, 200));
