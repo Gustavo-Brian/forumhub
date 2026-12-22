@@ -1,4 +1,10 @@
-/target
-/.mvn
-/.idea
+/target/
+/.idea/
 *.iml
+.env
+.env.*
+!.env.example
+*.log
+*.pem
+*.key
+.vscode/

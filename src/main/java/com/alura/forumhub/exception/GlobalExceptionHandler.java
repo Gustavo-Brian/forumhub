@@ -1,47 +1,62 @@
 package com.alura.forumhub.exception;
 
 import jakarta.persistence.EntityNotFoundException;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.*;
-import org.springframework.validation.FieldError;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.annotation.*;
-import java.time.Instant;
-import java.util.*;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+import java.util.TreeMap;
 
 @RestControllerAdvice
-public class GlobalExceptionHandler {
-
-    record ApiError(Instant timestamp, int status, String error, String path, Map<String,String> fields){}
-
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(EntityNotFoundException.class)
-    public ResponseEntity<ApiError> notFound(EntityNotFoundException ex, HttpServletRequest req){
-        return build(HttpStatus.NOT_FOUND, ex.getMessage(), req.getRequestURI(), null);
+    ProblemDetail notFound() {
+        return ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
     }
 
     @ExceptionHandler(ForbiddenOperationException.class)
-    public ResponseEntity<ApiError> forbidden(ForbiddenOperationException ex, HttpServletRequest req){
-        return build(HttpStatus.FORBIDDEN, ex.getMessage(), req.getRequestURI(), null);
+    ProblemDetail forbidden() {
+        return ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiError> validation(MethodArgumentNotValidException ex, HttpServletRequest req){
-        Map<String,String> fields = new HashMap<>();
-        for (FieldError fe : ex.getBindingResult().getFieldErrors()) fields.put(fe.getField(), fe.getDefaultMessage());
-        return build(HttpStatus.BAD_REQUEST, "Validação falhou", req.getRequestURI(), fields);
+    @ExceptionHandler(BadCredentialsException.class)
+    ResponseEntity<ProblemDetail> invalidLogin() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                .body(ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail conflict() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Conflict with existing data");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<ApiError> badRequest(IllegalArgumentException ex, HttpServletRequest req){
-        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), req.getRequestURI(), null);
+    ProblemDetail badRequest() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request parameters");
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var problem = ProblemDetail.forStatusAndDetail(status, "Validation failed");
+        var fields = new TreeMap<String, String>();
+        ex.getFieldErrors().forEach(error -> fields.put(error.getField(), error.getDefaultMessage()));
+        problem.setProperty("fields", fields);
+        return handleExceptionInternal(ex, problem, headers, status, request);
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiError> generic(Exception ex, HttpServletRequest req){
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "Erro interno", req.getRequestURI(), null);
-    }
-
-    private ResponseEntity<ApiError> build(HttpStatus s, String msg, String path, Map<String,String> fields){
-        return ResponseEntity.status(s).body(new ApiError(Instant.now(), s.value(), msg, path, fields));
+    ProblemDetail unexpected(Exception ex) {
+        logger.error("Unhandled request failure of type " + ex.getClass().getSimpleName());
+        return ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }

@@ -31,7 +31,10 @@ public class Topico {
     private Usuario autor;
 
     @PrePersist
-    public void prePersist(){
-        if (dataCriacao == null) dataCriacao = LocalDateTime.now();
+    public void prePersist() {
+        // V1 uses DATETIME(0). Return the same precision on creation and on subsequent reads.
+        if (dataCriacao == null) {
+            dataCriacao = LocalDateTime.now().withNano(0);
+        }
     }
 }

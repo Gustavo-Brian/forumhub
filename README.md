@@ -1,131 +1,91 @@
-# ForumHub API
+# ForumHub
 
-API REST para um fórum de tópicos no estilo Alura, construída em **Spring Boot**, com autenticação via **JWT** e persistência em **MySQL**.
+A Java REST API for course discussions. Members can browse topics, but only the original author can edit or delete one. Creating a topic and its course is a single database transaction.
 
----
+**Origin** — Oracle Next Education (ONE) / Alura ForumHub challenge. The project retains the original Portuguese routes and domain names. This portfolio revision focuses on validation, ownership, transaction boundaries, HTTP errors and repeatable tests. It is an educational API for local evaluation.
 
-## ⚙️ Tecnologias e Stack
+**Try this first** — Register two accounts, create a topic as the first user, attempt to edit it as the second, then read it back. Expect `403` and the original content. The [HTTP integration suite](src/test/java/com/alura/forumhub/ForumHubIT.java) exercises this scenario against MySQL.
 
-- Java 17+ (ou 21, se preferir)
-- Spring Boot 3.1.4
-- Spring Web
-- Spring Data JPA
-- Spring Security + JWT
-- Bean Validation
-- MySQL
-- Flyway (migrations)
-- Lombok (opcional)
+## Run locally
 
----
+Start at the repository root with JDK 21, Maven 3.9.12, MySQL 8.4 and Bash. The compiler targets Java 17. The documented validation runtime is JDK 21. OpenSSL is used only to generate a fresh local signing key.
 
-## 🚀 Como rodar o projeto
+Use a dedicated local MySQL instance. Provision two empty schemas and separate, non-administrator accounts. For a new, disposable MySQL 8.4 instance, a database administrator can run the following once in a private client. Store the two generated passwords separately. Do not paste them into issues or source files.
 
-### 1. Clonar o repositório
+```sql
+CREATE DATABASE forumhub;
+CREATE DATABASE forumhub_test;
+CREATE USER 'forumhub'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
+CREATE USER 'forumhub_test'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON forumhub.* TO 'forumhub'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON forumhub_test.* TO 'forumhub_test'@'localhost';
+```
 
-  ```bash
-  git clone https://github.com/seu-usuario/forumhub.git
-  cd forumhub
-  ```
-### 2. Configurar o MySQL
+Use the account host appropriate to your isolated instance. Flyway creates its history table and applies the original [V1 migration](src/main/resources/db/migration/V1__init.sql). Hibernate validates the result. Do not point either connection at a production database.
 
-Crie um banco de dados chamado `forumhub`:
+```bash
+export DB_URL='jdbc:mysql://127.0.0.1:3306/forumhub'
+export DB_USER=forumhub
+read -rsp 'Local database password: ' DB_PASSWORD && echo
+export DB_PASSWORD
+export JWT_SECRET="$(openssl rand -hex 32)"
+mvn -B -ntp package
+java -jar target/forumhub-1.0.0.jar
+```
 
-  ```sql
-  CREATE DATABASE forumhub;
-  ```
-### 3. No arquivo `src/main/resources/application.properties`, configure suas credenciais:
+The app binds to `127.0.0.1:8080` unless `SERVER_ADDRESS` or `SERVER_PORT` is set. Adjust the database port in `DB_URL` if necessary. Spring reads environment variables directly. No .env loader is required. Keep the same secret during a session. Restarting with a different key invalidates existing tokens.
 
-  ```properties
-  spring.datasource.url=jdbc:mysql://localhost:3306/forumhub
-  spring.datasource.username=seu_usuario
-  spring.datasource.password=sua_senha
-  spring.jpa.hibernate.ddl-auto=validate
-  spring.flyway.enabled=true
-  
-  security.jwt.secret=MinhaChaveSecretaSuperSegura1234567890
-  security.jwt.expiration=86400000
-  ```
-### 4. Execute a aplicação com o seguinte comando, estando no diretório que contém o pom.xml
+Open [Swagger UI](http://127.0.0.1:8080/swagger-ui/index.html) or read [the generated OpenAPI contract](http://127.0.0.1:8080/v3/api-docs). Stop the app with Ctrl+C. The database persists. In the same shell, use `unset DB_PASSWORD JWT_SECRET TEST_DB_PASSWORD` when finished.
 
-  ```bash
-  mvn spring-boot:run
-  ```
-## Endpoints
+## Explore the API
 
-## 🔹 Autenticação
+1. In Swagger UI, call `POST /auth/register` with `nome`, `email` and `senha`. Use a synthetic address such as `author@example.test` and a unique, disposable password of at least six characters and at most 72 UTF-8 bytes. Expect `201`.
+2. Submit the same `email` and `senha` to `POST /auth/login`. Use the returned token in **Authorize** without the Bearer prefix. For other clients, send `Authorization: Bearer <token>`. Tokens expire after one hour. Never share the token.
+3. Call `POST /topicos` with the following body. The response includes the author, course, creation time, topic ID and a relative `Location` header.
 
-### Registrar usuário
-**POST** `/auth/register`  
-**Body de exemplo:**
+```json
+{
+  "titulo": "When does a transaction roll back?",
+  "mensagem": "What happens if the second insert fails?",
+  "nomeCurso": "Spring Boot"
+}
+```
 
-  ```json
-  {
-    "nome": "João Silva",
-    "email": "joao@email.com",
-    "senha": "123456"
-  }
-  ```
-Retorna: 201 Created
+4. Read the returned location. Switch to a second registered account and try `PUT` with `{"titulo":"Different title"}`. Confirm the forbidden response and unchanged record. Switch back to the author to edit or delete it.
 
-Sem token necessário
+| Route | Success | Behavior |
+|---|---|---|
+| POST /auth/register | 201 | Duplicate email yields 409. |
+| POST /auth/login | 200 | Invalid credentials yield 401. |
+| GET /topicos | 200 | Optional `curso` filter, zero-based `page`, `size` from 1 to 100, default 10. Newest first, then descending ID. |
+| POST /topicos | 201 | Title ≤ 100, message ≤ 500 and course name ≤ 50. All required and nonblank. |
+| GET /topicos/{id} | 200 | Any authenticated member can read a topic. |
+| PUT /topicos/{id} | 200 | Author only. Supply a title, a message or both. Missing or null fields retain their values. Blank text is rejected. |
+| DELETE /topicos/{id} | 204 | Author only. The course remains available. |
 
-### Login
-**POST** `/auth/login`  
-**Body de exemplo:**
+All topic routes require authentication. Errors use HTTP status codes and problem details. Invalid input returns 400, missing or invalid authentication 401, forbidden changes 403, missing topics 404 and conflicting writes 409. List responses expose `content`, `number`, `size`, `totalElements`, `totalPages`, `first` and `last`. Consumers of the old raw Spring page, error format or tokens must adapt and log in again.
 
-  ```json
-  {
-    "email": "joao@email.com",
-    "senha": "123456"
-  }
-  ```
-Retorna: 200 OK + JWT
+## Verify
 
-Sem token necessário
+```bash
+mvn -B -ntp test
+export TEST_DB_PORT=3306
+read -rsp 'Disposable test database password: ' TEST_DB_PASSWORD && echo
+export TEST_DB_PASSWORD
+mvn -B -ntp -DfailIfNoTests=true verify
+mvn -B -ntp com.github.spotbugs:spotbugs-maven-plugin:4.10.5.0:check -Dspotbugs.threshold=High
+```
 
-## 🔹 Tópicos
+`test` runs unit tests without a database. `verify` also starts a real HTTP server on a random port and runs Failsafe against `forumhub_test` on loopback, with its own account of the same name and an ephemeral signing key. The test password is required. The suite creates synthetic rows with unique identifiers and leaves them in that disposable schema. Inspect the counts under `target/surefire-reports` and `target/failsafe-reports`. A package build alone does not prove integration success.
 
-### Listar todos
-**GET** `/topicos`  
-- Parâmetros opcionais: `page`, `size`, `curso`  
-- Retorna: lista paginada de tópicos
+The [CI definition](.github/workflows/ci.yml) provisions MySQL on an ephemeral runner, runs verification and checks high-priority SpotBugs findings. It does not deploy or publish artifacts.
 
-### Buscar por ID
-**GET** `/topicos/{id}`  
-- Retorna: `200 OK` ou `404 Not Found`
+## Design and limits
 
-### Criar tópico
-**POST** `/topicos`  
-**Header:** `Authorization: Bearer <token>`  
-**Body de exemplo:**
+Spring MVC validates requests, Spring Security resolves the bearer identity, and the topic service checks ownership before mutation. Repositories persist the changes through JPA. The database enforces unique course names and user emails. An overlapping first insertion can produce a conflict. Fetch the current state before retrying.
 
-  ```json
-  {
-    "titulo": "Problema com JPA",
-    "mensagem": "Não consigo mapear entidade",
-    "nomeCurso": "Spring Boot"
-  }
-  ```
-Retorna: 201 Created + Location
+This exercise does not include password recovery, refresh tokens, individual token revocation, rate limiting, moderation or protection against lost edits by two sessions of the same author. It assumes explicit bearer headers rather than cookie authentication. Keep it local. A hosted deployment needs a separate security review, including TLS, database privileges, abuse controls, documentation access and key management. Never reuse earlier example configuration.
 
-### Atualizar tópico
-**PUT** `/topicos/{id}`  
-**Header:** `Authorization: Bearer <token>`  
-**Body de exemplo:** (titulo e/ou mensagem)
+## Credits and reuse
 
-  ```json
-  {
-    "titulo": "Problema resolvido",
-    "mensagem": "Usei CascadeType.ALL"
-  }
-  ```
-Retorna: 200 OK
-
-Só o autor pode atualizar
-
-### Excluir tópico
-**DELETE** `/topicos/{id}`  
-**Header:** `Authorization: Bearer <token>`  
-
-- Retorna: `204 No Content`  
-- Só o autor pode deletar
+Original educational work by Gustavo Brian for the ONE / Alura challenge. The portfolio revision was prepared with AI assistance. This repository presents the educational solution for review. No open-source license is granted here. Third-party dependencies remain subject to their own terms. Contact the author before reusing or redistributing the project.
