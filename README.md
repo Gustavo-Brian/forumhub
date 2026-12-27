@@ -2,9 +2,11 @@
 
 A Java REST API for course discussions. Members can browse topics, but only the original author can edit or delete one. Creating a topic and its course is a single database transaction.
 
-**Origin** — Oracle Next Education (ONE) / Alura ForumHub challenge. The project retains the original Portuguese routes and domain names. This portfolio revision focuses on validation, ownership, transaction boundaries, HTTP errors and repeatable tests. It is an educational API for local evaluation.
-
 **Try this first** — Register two accounts, create a topic as the first user, attempt to edit it as the second, then read it back. Expect `403` and the original content. The [HTTP integration suite](src/test/java/com/alura/forumhub/ForumHubIT.java) exercises this scenario against MySQL.
+
+## Project Background
+
+Gustavo Brian originally built ForumHub for the Oracle Next Education (ONE) challenge from Oracle and Alura. The December 2026 portfolio revision kept the Portuguese routes and domain names, tightened ownership checks and added MySQL integration tests for topic creation and failed edits. The API is intended for local evaluation.
 
 ## Run locally
 
